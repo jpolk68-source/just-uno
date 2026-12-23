@@ -130,16 +130,27 @@ function render(){
     h+=`</div>`;
   }
 
-  if(s.phase==="guess"){
+  if(s.phase==="guess"||s.phase==="judge"){
     const clues=s.clues||[];
     const counts={};clues.forEach(c=>{const k=norm(c);counts[k]=(counts[k]||0)+1;});
     const unique=clues.filter(c=>counts[norm(c)]===1);
     h+=`<div class="card"><p class="muted">Clues (matching clues removed)</p>`;
     unique.forEach(c=>{h+=`<div class="clue">${esc(c)}</div>`;});
     if(!unique.length) h+=`<p class="muted">Every clue matched another, so none are shown.</p>`;
-    h+=isG
-      ?`<div class="row" style="margin-top:10px"><input id="guess" placeholder="Your guess"><button id="submitGuess">Guess</button></div>`
-      :`<p class="muted">${esc(s.guesserName||"The guesser")} is guessing…</p>`;
+    if(s.phase==="guess"){
+      h+=isG
+        ?`<div class="row" style="margin-top:10px"><input id="guess" placeholder="Your guess"><button id="submitGuess">Guess</button></div>`
+        :`<p class="muted">${esc(s.guesserName||"The guesser")} is guessing…</p>`;
+    }else{
+      h+=`<p class="muted">Guess: <b>${esc(s.guess)}</b></p>`;
+      if(isH){
+        h+=`${s.word?`<p class="muted">Secret word: <b>${esc(s.word)}</b></p>`:""}
+        <p class="muted">You're the judge. Is the guess correct?</p>
+        <div class="row"><button id="judgeYes">Correct</button><button id="judgeNo" style="background:var(--bad)">Wrong</button></div>`;
+      }else{
+        h+=`<p class="muted">Waiting for the host to judge the guess…</p>`;
+      }
+    }
     h+=`</div>`;
   }
 
@@ -169,6 +180,8 @@ function bind(){
     if(!g) throw new Error("Type a guess.");
     await rpc("submit_guess",{p_code:code,p_token:token,p_guess:g});
   });
+  on("judgeYes",()=>rpc("judge_guess",{p_code:code,p_token:token,p_correct:true}));
+  on("judgeNo",()=>rpc("judge_guess",{p_code:code,p_token:token,p_correct:false}));
 }
 
 // Start: a room link with a saved name rejoins directly; otherwise show the form.
