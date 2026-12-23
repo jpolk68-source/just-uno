@@ -14,9 +14,11 @@ input,button{font:inherit;border-radius:10px;border:1px solid var(--muted);paddi
 input{background:var(--card);color:var(--fg)}
 button{background:var(--accent);color:#fff;border:0;cursor:pointer;margin-top:8px}
 button:disabled{opacity:.5}
-.row{display:flex;gap:8px}.row>*{flex:1;width:auto;margin-top:0}
+.row{display:flex;gap:8px;align-items:center}.row>*{flex:1;width:auto;margin-top:0}
+.toggle{flex:0 0 auto;width:auto;margin-top:0;white-space:nowrap}
 .muted{color:var(--muted);font-size:14px}
 .clue{padding:8px 10px;border-radius:8px;background:var(--bg);margin:6px 0;word-break:break-word}
+.struck{text-decoration:line-through;color:var(--muted)}
 .big{font-size:24px;font-weight:600;margin:6px 0}
 #msg{color:var(--bad);min-height:1.4em}
 </style></head><body><main>
@@ -37,6 +39,7 @@ let token=localStorage.getItem("jo_token");
 if(!token){token=(crypto.randomUUID?crypto.randomUUID():Math.random().toString(36).slice(2)+Date.now().toString(36));localStorage.setItem("jo_token",token);}
 let name=localStorage.getItem("jo_name")||"";
 let code="",state=null,lastJSON="",timer=null;
+let strikes=new Set();   // clue tokens the judge has crossed out
 
 async function rpc(fn,args){
   const r=await fetch(`${SUPABASE_URL}/rest/v1/rpc/${fn}`,{
@@ -54,7 +57,7 @@ const msg=t=>{$("msg").textContent=t;};
 async function act(fn){msg("");try{await fn();await poll();}catch(e){msg(e.message);}}
 const nameVal=()=>{const n=$("name").value.trim();if(n){name=n;localStorage.setItem("jo_name",n);}return n;};
 
-function stop(){clearInterval(timer);timer=null;code="";state=null;lastJSON="";}
+function stop(){clearInterval(timer);timer=null;code="";state=null;lastJSON="";strikes=new Set();}
 
 function home(prefill=""){
   stop();
@@ -103,6 +106,7 @@ function render(){
   // Keep anything typed in inputs when the page refreshes.
   const keep={};
   app.querySelectorAll("input").forEach(i=>{if(i.id)keep[i.id]=i.value;});
+  if(state.phase!=="adjudicate") strikes=new Set();
 
   const s=state, isG=s.isGuesser, isH=s.isHost;
   let h=`<div class="card muted">Room <b>${esc(s.code)}</b> · ${s.players.length} players · Score ${s.score}${s.round?` · Round ${s.round}`:""}</div>`;
@@ -118,25 +122,45 @@ function render(){
     h+=`<div class="card">`;
     if(isG){
       h+=`<p class="big">You're the guesser</p><p class="muted">Sit back while the others write clues.</p>`;
-    }else if(s.myClue){
-      h+=`<p class="muted">Secret word</p><p class="big">${esc(s.word)}</p><p class="muted">Your clue: <b>${esc(s.myClue)}</b></p>`;
     }else{
-      h+=`<p class="muted">Secret word</p><p class="big">${esc(s.word)}</p>
-      <div class="row"><input id="clue" maxlength="30" placeholder="One word"><button id="send">Send</button></div>`;
+      h+=`<p class="muted">Secret word</p><p class="big">${esc(s.word)}</p>`;
+      if(s.myClue) h+=`<p class="muted">Your clue: <b>${esc(s.myClue)}</b></p>`;
+      h+=`<div class="row"><input id="clue" maxlength="30" placeholder="${s.myClue?"Change your clue":"One word"}"><button id="send">${s.myClue?"Change":"Send"}</button></div>`;
     }
     const waiting=s.players.filter(p=>!p.submitted&&p.name!==s.guesserName);
     h+=`<p class="muted">${waiting.length?"Waiting on: "+waiting.map(p=>esc(p.name)).join(", "):"All clues in."}</p>`;
-    if(isH&&waiting.length===0) h+=`<button id="reveal">Reveal clues</button>`;
+    h+=`</div>`;
+  }
+
+  if(s.phase==="adjudicate"){
+    h+=`<div class="card">`;
+    if(s.isAdjudicator){
+      const clues=s.clues||[];
+      const counts={};clues.forEach(c=>{const k=norm(c.clue);counts[k]=(counts[k]||0)+1;});
+      const shown=clues.filter(c=>counts[norm(c.clue)]===1);
+      h+=`<p class="big">You're the judge</p>
+      <p class="muted">Tap Remove on any clue that should not reach the guesser. Tap Restore to bring it back. Matching clues are already removed.</p>`;
+      shown.forEach(c=>{
+        const x=strikes.has(c.token);
+        h+=`<div class="row"><div class="clue ${x?"struck":""}">${esc(c.clue)}</div>
+        <button class="toggle" data-token="${esc(c.token)}">${x?"Restore":"Remove"}</button></div>`;
+      });
+      if(!shown.length) h+=`<p class="muted">Every clue matched another, so none are left to show.</p>`;
+      h+=`<button id="finishAdj">Submit clues for guessing</button>`;
+    }else{
+      h+=`<p class="big">Waiting on ${esc(s.adjudicatorName||"the first clue giver")}</p>
+      <p class="muted">They are removing unfit clues before the guesser sees them.</p>`;
+    }
     h+=`</div>`;
   }
 
   if(s.phase==="guess"||s.phase==="judge"){
-    const clues=s.clues||[];
+    const clues=(s.clues||[]).map(c=>c.clue);
     const counts={};clues.forEach(c=>{const k=norm(c);counts[k]=(counts[k]||0)+1;});
     const unique=clues.filter(c=>counts[norm(c)]===1);
-    h+=`<div class="card"><p class="muted">Clues (matching clues removed)</p>`;
+    h+=`<div class="card"><p class="muted">Clues</p>`;
     unique.forEach(c=>{h+=`<div class="clue">${esc(c)}</div>`;});
-    if(!unique.length) h+=`<p class="muted">Every clue matched another, so none are shown.</p>`;
+    if(!unique.length) h+=`<p class="muted">No clues are left, so the guesser has nothing to work with.</p>`;
     if(s.phase==="guess"){
       h+=isG
         ?`<div class="row" style="margin-top:10px"><input id="guess" placeholder="Your guess"><button id="submitGuess">Guess</button></div>`
@@ -169,12 +193,12 @@ function bind(){
   const on=(id,fn)=>{const el=$(id);if(el)el.onclick=()=>act(fn);};
   on("start",()=>rpc("start_round",{p_code:code,p_token:token}));
   on("next",()=>rpc("start_round",{p_code:code,p_token:token}));
-  on("reveal",()=>rpc("reveal_clues",{p_code:code,p_token:token}));
   on("send",async()=>{
     const t=$("clue").value.trim();
     if(!t) throw new Error("Type one word.");
     await rpc("submit_clue",{p_code:code,p_token:token,p_text:t});
   });
+  on("finishAdj",()=>rpc("finish_adjudication",{p_code:code,p_token:token,p_struck:[...strikes]}));
   on("submitGuess",async()=>{
     const g=$("guess").value.trim();
     if(!g) throw new Error("Type a guess.");
@@ -182,6 +206,13 @@ function bind(){
   });
   on("judgeYes",()=>rpc("judge_guess",{p_code:code,p_token:token,p_correct:true}));
   on("judgeNo",()=>rpc("judge_guess",{p_code:code,p_token:token,p_correct:false}));
+
+  // Remove/Restore toggles only change the screen until the judge submits.
+  app.querySelectorAll(".toggle").forEach(b=>b.onclick=()=>{
+    const t=b.dataset.token;
+    if(strikes.has(t)) strikes.delete(t); else strikes.add(t);
+    render();
+  });
 }
 
 // Start: a room link with a saved name rejoins directly; otherwise show the form.
