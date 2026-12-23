@@ -1,0 +1,179 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Just One</title>
+<style>
+:root{--bg:#f6f3ee;--fg:#22201c;--card:#fff;--accent:#2f6f5e;--muted:#777;--bad:#b3413a}
+@media (prefers-color-scheme: dark){:root{--bg:#1b1a18;--fg:#f1ede6;--card:#27251f;--accent:#5fb89c;--muted:#a09a8e;--bad:#e07a72}}
+:root{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.4 system-ui,sans-serif;min-height:100vh}
+main{max-width:460px;margin:0 auto;padding:20px}
+h1{font-size:28px;margin:8px 0 16px}
+.card{background:var(--card);border-radius:14px;padding:16px;margin:12px 0}
+input,button{font:inherit;border-radius:10px;border:1px solid var(--muted);padding:12px;box-sizing:border-box;width:100%}
+input{background:var(--card);color:var(--fg)}
+button{background:var(--accent);color:#fff;border:0;cursor:pointer;margin-top:8px}
+button:disabled{opacity:.5}
+.row{display:flex;gap:8px}.row>*{flex:1;width:auto;margin-top:0}
+.muted{color:var(--muted);font-size:14px}
+.clue{padding:8px 10px;border-radius:8px;background:var(--bg);margin:6px 0;word-break:break-word}
+.big{font-size:24px;font-weight:600;margin:6px 0}
+#msg{color:var(--bad);min-height:1.4em}
+</style></head><body><main>
+<h1>Just One</h1>
+<div id="app"></div>
+<p id="msg"></p>
+</main>
+<script>
+const SUPABASE_URL="https://vrnftpmokfcckywtcytd.supabase.co";
+const SUPABASE_KEY="sb_publishable_E5b8twaips-5P8DXnpLQLg_6mIp3277";
+
+const $=id=>document.getElementById(id), app=$("app");
+const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"})[c]);
+const norm=s=>String(s).toLowerCase().replace(/[^a-z0-9]/g,"");
+
+// One random id per browser, so a refresh keeps you in the same seat.
+let token=localStorage.getItem("jo_token");
+if(!token){token=(crypto.randomUUID?crypto.randomUUID():Math.random().toString(36).slice(2)+Date.now().toString(36));localStorage.setItem("jo_token",token);}
+let name=localStorage.getItem("jo_name")||"";
+let code="",state=null,lastJSON="",timer=null;
+
+async function rpc(fn,args){
+  const r=await fetch(`${SUPABASE_URL}/rest/v1/rpc/${fn}`,{
+    method:"POST",
+    headers:{apikey:SUPABASE_KEY,"Content-Type":"application/json"},
+    body:JSON.stringify(args)
+  });
+  const text=await r.text();
+  const data=text?JSON.parse(text):null;
+  if(!r.ok) throw new Error((data&&(data.message||data.hint))||"Request failed");
+  return data;
+}
+
+const msg=t=>{$("msg").textContent=t;};
+async function act(fn){msg("");try{await fn();await poll();}catch(e){msg(e.message);}}
+const nameVal=()=>{const n=$("name").value.trim();if(n){name=n;localStorage.setItem("jo_name",n);}return n;};
+
+function stop(){clearInterval(timer);timer=null;code="";state=null;lastJSON="";}
+
+function home(prefill=""){
+  stop();
+  app.innerHTML=`<div class="card"><input id="name" placeholder="Your name" maxlength="20" value="${esc(name)}"></div>
+  <div class="card"><button id="create">Create a room</button>
+  <div class="row" style="margin-top:12px"><input id="code" placeholder="Room code" maxlength="4" value="${esc(prefill)}"><button id="join">Join</button></div></div>`;
+  $("create").onclick=()=>act(async()=>{
+    const n=nameVal(); if(!n) return msg("Enter your name first.");
+    const c=await rpc("create_room",{p_name:n,p_token:token});
+    enter(c);
+  });
+  $("join").onclick=()=>act(async()=>{
+    const n=nameVal(), c=$("code").value.trim().toUpperCase();
+    if(!n) return msg("Enter your name first.");
+    if(c.length!==4) return msg("Enter a 4-letter room code.");
+    await rpc("join_room",{p_code:c,p_token:token,p_name:n});
+    enter(c);
+  });
+}
+
+function enter(c){
+  code=c; lastJSON=""; location.hash=c;
+  clearInterval(timer); poll(); timer=setInterval(poll,1200);
+}
+
+async function poll(){
+  if(!code) return;
+  try{
+    const s=await rpc("get_state",{p_code:code,p_token:token});
+    state=s;
+    const j=JSON.stringify(s);
+    if(j!==lastJSON){lastJSON=j;render();}
+  }catch(e){
+    if(/not in this room/i.test(e.message)&&name){
+      try{await rpc("join_room",{p_code:code,p_token:token,p_name:name});lastJSON="";}
+      catch(x){msg(x.message);}
+    }else if(/no room|not in this room/i.test(e.message)){
+      const c=code; stop(); home(c); msg(e.message);
+    }else{
+      msg(e.message);
+    }
+  }
+}
+
+function render(){
+  // Keep anything typed in inputs when the page refreshes.
+  const keep={};
+  app.querySelectorAll("input").forEach(i=>{if(i.id)keep[i.id]=i.value;});
+
+  const s=state, isG=s.isGuesser, isH=s.isHost;
+  let h=`<div class="card muted">Room <b>${esc(s.code)}</b> · ${s.players.length} players · Score ${s.score}${s.round?` · Round ${s.round}`:""}</div>`;
+
+  if(s.phase==="lobby"){
+    h+=`<div class="card"><p>Invite people with this link:</p>
+    <div class="clue">${esc(location.href.split("#")[0])}#${esc(s.code)}</div>
+    <p class="muted">${s.players.map(p=>esc(p.name)).join(", ")}</p>
+    ${isH?`<button id="start">Start round</button>`:`<p class="muted">Waiting for the host to start…</p>`}</div>`;
+  }
+
+  if(s.phase==="clue"){
+    h+=`<div class="card">`;
+    if(isG){
+      h+=`<p class="big">You're the guesser</p><p class="muted">Sit back while the others write clues.</p>`;
+    }else if(s.myClue){
+      h+=`<p class="muted">Secret word</p><p class="big">${esc(s.word)}</p><p class="muted">Your clue: <b>${esc(s.myClue)}</b></p>`;
+    }else{
+      h+=`<p class="muted">Secret word</p><p class="big">${esc(s.word)}</p>
+      <div class="row"><input id="clue" maxlength="30" placeholder="One word"><button id="send">Send</button></div>`;
+    }
+    const waiting=s.players.filter(p=>!p.submitted&&p.name!==s.guesserName);
+    h+=`<p class="muted">${waiting.length?"Waiting on: "+waiting.map(p=>esc(p.name)).join(", "):"All clues in."}</p>`;
+    if(isH&&waiting.length===0) h+=`<button id="reveal">Reveal clues</button>`;
+    h+=`</div>`;
+  }
+
+  if(s.phase==="guess"){
+    const clues=s.clues||[];
+    const counts={};clues.forEach(c=>{const k=norm(c);counts[k]=(counts[k]||0)+1;});
+    const unique=clues.filter(c=>counts[norm(c)]===1);
+    h+=`<div class="card"><p class="muted">Clues (matching clues removed)</p>`;
+    unique.forEach(c=>{h+=`<div class="clue">${esc(c)}</div>`;});
+    if(!unique.length) h+=`<p class="muted">Every clue matched another, so none are shown.</p>`;
+    h+=isG
+      ?`<div class="row" style="margin-top:10px"><input id="guess" placeholder="Your guess"><button id="submitGuess">Guess</button></div>`
+      :`<p class="muted">${esc(s.guesserName||"The guesser")} is guessing…</p>`;
+    h+=`</div>`;
+  }
+
+  if(s.phase==="result"){
+    h+=`<div class="card"><p class="big">${s.correct?"Correct!":"Not this time"}</p>
+    <p class="muted">The word was <b>${esc(s.word)}</b>${s.guess?`. Guess: “${esc(s.guess)}”`:""}</p>
+    ${isH?`<button id="next">Next round</button>`:`<p class="muted">Waiting for the host…</p>`}</div>`;
+  }
+
+  app.innerHTML=h;
+  for(const k in keep){const el=$(k);if(el)el.value=keep[k];}
+  bind();
+}
+
+function bind(){
+  const on=(id,fn)=>{const el=$(id);if(el)el.onclick=()=>act(fn);};
+  on("start",()=>rpc("start_round",{p_code:code,p_token:token}));
+  on("next",()=>rpc("start_round",{p_code:code,p_token:token}));
+  on("reveal",()=>rpc("reveal_clues",{p_code:code,p_token:token}));
+  on("send",async()=>{
+    const t=$("clue").value.trim();
+    if(!t) throw new Error("Type one word.");
+    await rpc("submit_clue",{p_code:code,p_token:token,p_text:t});
+  });
+  on("submitGuess",async()=>{
+    const g=$("guess").value.trim();
+    if(!g) throw new Error("Type a guess.");
+    await rpc("submit_guess",{p_code:code,p_token:token,p_guess:g});
+  });
+}
+
+// Start: a room link with a saved name rejoins directly; otherwise show the form.
+const linkCode=location.hash.slice(1).toUpperCase();
+if(linkCode.length===4&&name) enter(linkCode);
+else home(linkCode.length===4?linkCode:"");
+</script>
+</body></html>
