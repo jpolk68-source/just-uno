@@ -17,6 +17,7 @@ button:disabled{opacity:.5}
 .ghost{background:none;color:var(--muted);border:1px solid var(--muted)}
 .row{display:flex;gap:8px;align-items:center}.row>*{flex:1;width:auto;margin-top:0}
 .toggle{flex:0 0 auto;width:auto;margin-top:0;white-space:nowrap}
+.copy{flex:0 0 auto;width:auto;margin-top:0;white-space:nowrap}
 .muted{color:var(--muted);font-size:14px}
 .clue{padding:8px 10px;border-radius:8px;background:var(--bg);margin:6px 0;word-break:break-word}
 .struck{text-decoration:line-through;color:var(--muted)}
@@ -59,6 +60,25 @@ async function act(fn){msg("");try{await fn();await poll();}catch(e){msg(e.messa
 const nameVal=()=>{const n=$("name").value.trim();if(n){name=n;localStorage.setItem("jo_name",n);}return n;};
 
 function stop(){clearInterval(timer);timer=null;code="";state=null;lastJSON="";strikes=new Set();}
+
+function roomLink(c){return `${location.href.split("#")[0]}#${c}`;}
+
+async function copyLink(){
+  const url=roomLink(code);
+  try{
+    await navigator.clipboard.writeText(url);
+  }catch(e){
+    // Fallback for browsers that block the clipboard API.
+    const t=document.createElement("textarea");
+    t.value=url; document.body.appendChild(t); t.select();
+    document.execCommand("copy"); t.remove();
+  }
+  const b=$("copyLink");
+  if(b){
+    b.textContent="Copied!";
+    setTimeout(()=>{const x=$("copyLink");if(x)x.textContent="Copy link";},1500);
+  }
+}
 
 function home(prefill=""){
   stop();
@@ -125,7 +145,8 @@ function render(){
 
   if(s.phase==="lobby"){
     h+=`<div class="card"><p>Invite people with this link:</p>
-    <div class="clue">${esc(location.href.split("#")[0])}#${esc(s.code)}</div>
+    <div class="row"><div class="clue">${esc(roomLink(s.code))}</div>
+    <button id="copyLink" class="copy">Copy link</button></div>
     <p class="muted">${s.players.map(p=>esc(p.name)).join(", ")}</p>
     ${isH?`<button id="start">Start round</button>`:`<p class="muted">Waiting for the host to start…</p>`}</div>`;
   }
@@ -228,6 +249,7 @@ function bind(){
     render();
   });
 
+  const cl=$("copyLink"); if(cl) cl.onclick=copyLink;
   const lv=$("leave"); if(lv) lv.onclick=leaveRoom;
 }
 
