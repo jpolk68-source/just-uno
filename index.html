@@ -41,7 +41,7 @@ let token=localStorage.getItem("jo_token");
 if(!token){token=(crypto.randomUUID?crypto.randomUUID():Math.random().toString(36).slice(2)+Date.now().toString(36));localStorage.setItem("jo_token",token);}
 let name=localStorage.getItem("jo_name")||"";
 let code="",state=null,lastJSON="",timer=null;
-let strikes=new Set();    // clue keys ("token:slot") the judge has crossed out
+let strikes=new Set();   // clue keys ("token:slot") the judge has crossed out
 
 async function rpc(fn,args){
   const r=await fetch(`${SUPABASE_URL}/rest/v1/rpc/${fn}`,{
@@ -156,14 +156,15 @@ function render(){
     if(isG){
       h+=`<p class="big">You're the guesser</p><p class="muted">Sit back while the others write clues.</p>`;
     }else{
-      h+=`<p class="muted">Secret word</p><p class="big">${esc(s.word)}</p>`;
-      if(s.need>1) h+=`<p class="muted">With fewer than five players, each clue giver writes ${s.need} clues.</p>`;
       const mine=s.myClues||[];
+      const plural=s.need>1?"s":"";
+      h+=`<p class="muted">Secret word</p><p class="big">${esc(s.word)}</p>`;
+      if(mine.length) h+=mine.map(c=>`<p class="muted">Clue ${c.slot}: <b>${esc(c.clue)}</b></p>`).join("");
+      if(s.need>1) h+=`<p class="muted">Write ${s.need} different clues, then submit both.</p>`;
       for(let i=1;i<=s.need;i++){
-        const c=mine.find(x=>x.slot===i);
-        if(c) h+=`<p class="muted">Clue ${i}: <b>${esc(c.clue)}</b></p>`;
-        h+=`<div class="row"><input id="clue${i}" maxlength="30" placeholder="${c?"Change clue "+i:"Clue "+i+" (one word)"}"><button id="send${i}">${c?"Change":"Send"}</button></div>`;
+        h+=`<input id="clue${i}" maxlength="30" style="margin-top:8px" placeholder="Clue ${i} (one word)">`;
       }
+      h+=`<button id="sendAll">${mine.length?"Update clue"+plural:"Submit clue"+plural}</button>`;
     }
     const waiting=s.players.filter(p=>!p.submitted&&p.name!==s.guesserName);
     h+=`<p class="muted">${waiting.length?"Waiting on: "+waiting.map(p=>esc(p.name)).join(", "):"All clues in."}</p>`;
@@ -233,13 +234,15 @@ function bind(){
   const on=(id,fn)=>{const el=$(id);if(el)el.onclick=()=>act(fn);};
   on("start",()=>rpc("start_round",{p_code:code,p_token:token}));
   on("next",()=>rpc("start_round",{p_code:code,p_token:token}));
-  for(let i=1;i<=2;i++){
-    on("send"+i,async()=>{
-      const t=$("clue"+i).value.trim();
-      if(!t) throw new Error("Type one word.");
-      await rpc("submit_clue",{p_code:code,p_token:token,p_text:t,p_slot:i});
-    });
-  }
+  on("sendAll",async()=>{
+    const texts=[];
+    for(let i=1;i<=state.need;i++){
+      const v=($("clue"+i)?.value||"").trim();
+      if(!v) throw new Error("Fill in every clue box.");
+      texts.push(v);
+    }
+    await rpc("submit_clues",{p_code:code,p_token:token,p_texts:texts});
+  });
   on("finishAdj",()=>rpc("finish_adjudication",{p_code:code,p_token:token,p_struck:[...strikes]}));
   on("submitGuess",async()=>{
     const g=$("guess").value.trim();
