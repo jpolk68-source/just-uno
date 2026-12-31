@@ -182,7 +182,7 @@ function render(){
       shown.forEach(c=>{
         const key=c.token+":"+c.slot, x=strikes.has(key);
         h+=`<div class="row"><div class="clue ${x?"struck":""}">${esc(c.clue)}</div>
-        <button class="toggle" data-key="${esc(key)}">${x?"Restore":"Remove"}</button></div>`;
+        <button class="toggle" data-key="${esc(key)}" style="${x?"background:var(--bad)":""}">${x?"Restore":"Remove"}</button></div>`;
       });
       if(!shown.length) h+=`<p class="muted">Every clue matched another, so none are left to show.</p>`;
       h+=`<button id="finishAdj">Submit clues for guessing</button>`;
