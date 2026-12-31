@@ -41,7 +41,7 @@ let token=localStorage.getItem("jo_token");
 if(!token){token=(crypto.randomUUID?crypto.randomUUID():Math.random().toString(36).slice(2)+Date.now().toString(36));localStorage.setItem("jo_token",token);}
 let name=localStorage.getItem("jo_name")||"";
 let code="",state=null,lastJSON="",timer=null;
-let strikes=new Set();   // clue keys ("token:slot") the judge has crossed out
+let strikes=new Set();    // clue keys ("token:slot") the judge has crossed out
 
 async function rpc(fn,args){
   const r=await fetch(`${SUPABASE_URL}/rest/v1/rpc/${fn}`,{
