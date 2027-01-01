@@ -19,6 +19,7 @@ button:disabled{opacity:.5}
 .toggle{flex:0 0 auto;width:auto;margin-top:0;white-space:nowrap}
 .copy{flex:0 0 auto;width:auto;margin-top:0;white-space:nowrap}
 .muted{color:var(--muted);font-size:14px}
+.warn{color:var(--bad);font-weight:600;font-size:14px}
 .clue{padding:8px 10px;border-radius:8px;background:var(--bg);margin:6px 0;word-break:break-word}
 .struck{text-decoration:line-through;color:var(--muted)}
 .big{font-size:24px;font-weight:600;margin:6px 0}
@@ -141,6 +142,16 @@ function roundWordBox(label){
   <p class="muted">Leave blank to use a random word.</p>`;
 }
 
+// Shown to every player before a round starts, so everyone knows who guesses next.
+// The host also gets a warning when that person is the host.
+function nextGuesserInfo(){
+  let t=`<p>Next guesser: <b>${esc(state.nextGuesserName)}</b></p>`;
+  if(state.isHost&&state.nextGuesserIsHost){
+    t+=`<p class="warn">You will be the guesser next round. Ask another player to enter the word, or leave it blank for a random word.</p>`;
+  }
+  return t;
+}
+
 function render(){
   // Keep anything typed in inputs when the page refreshes.
   const keep={};
@@ -156,6 +167,7 @@ function render(){
     <div class="row"><div class="clue">${esc(roomLink(s.code))}</div>
     <button id="copyLink" class="copy">Copy link</button></div>
     <p class="muted">${s.players.map(p=>esc(p.name)).join(", ")}</p>
+    ${nextGuesserInfo()}
     ${isH?roundWordBox("Word for this round (optional)")+`<button id="start">Start round</button>`:`<p class="muted">Waiting for the host to start…</p>`}</div>`;
   }
 
@@ -233,6 +245,7 @@ function render(){
       h+=`<p class="big">Game over</p><p class="muted">Final score: <b>${s.score}</b></p>
       ${isH?`<button id="newGame">New game</button>`:`<p class="muted">Waiting for the host to start a new game…</p>`}`;
     }else{
+      h+=nextGuesserInfo();
       h+=isH
         ?`${roundWordBox("Word for next round (optional)")}<button id="next">Next round</button>`
         :`<p class="muted">Waiting for the host…</p>`;
